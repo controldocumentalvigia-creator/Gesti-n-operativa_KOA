@@ -23,10 +23,9 @@ COLUMN_MAP = {
 SHEET_OPERATIVA = "seguimiento_h_op"
 SHEET_FESTIVOS  = "fest"
 
-
 def load_excel(uploaded_file) -> dict:
-    result = {"ok": False, "df": None, "mapping": {},
-              "sheet": None, "warnings": [], "error": None, "festivos": None}
+    result = {"ok": False, "df": None, "mapping": {}, "sheet": None, "warnings": [], "error": None, "festivos": None}
+    
     try:
         xls = pd.ExcelFile(uploaded_file)
     except Exception as e:
@@ -34,27 +33,31 @@ def load_excel(uploaded_file) -> dict:
         return result
 
     if SHEET_OPERATIVA not in xls.sheet_names:
-        result["error"] = (f"No se encontró la hoja '{SHEET_OPERATIVA}'. "
-                           f"Hojas: {xls.sheet_names}")
+        result["error"] = f"No se encontró la hoja '{SHEET_OPERATIVA}'. Hojas: {xls.sheet_names}"
         return result
 
     try:
-        df = xls.parse(SHEET_OPERATIVA, header=1)   # cabecera en fila 1
+        # AJUSTE CRÍTICO: Los títulos reales están en la fila 5 (índice 4)
+        df = xls.parse(SHEET_OPERATIVA, header=4)
     except Exception as e:
         result["error"] = f"Error leyendo '{SHEET_OPERATIVA}': {e}"
         return result
 
+    # Limpieza de espacios en los nombres de las columnas
     df.columns = [str(c).strip() for c in df.columns]
+    
+    # Validación de columnas
     faltantes = [v for v in COLUMN_MAP.values() if v not in df.columns]
     if faltantes:
-        result["error"] = (f"Faltan columnas esperadas: {faltantes}. "
-                           f"Columnas encontradas: {list(df.columns)}")
+        result["error"] = f"Faltan columnas esperadas: {faltantes}. Encontradas: {list(df.columns)}"
         return result
 
+    # Renombrar a nombres lógicos para el resto del sistema
     df = df.rename(columns={v: k for k, v in COLUMN_MAP.items()})
     result["mapping"] = COLUMN_MAP
     result["sheet"] = SHEET_OPERATIVA
 
+    # Carga de festivos
     if SHEET_FESTIVOS in xls.sheet_names:
         try:
             fest = xls.parse(SHEET_FESTIVOS, header=None)
