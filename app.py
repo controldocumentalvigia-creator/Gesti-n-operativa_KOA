@@ -70,4 +70,88 @@ with col3:
 # Filtrar
 fdf = df[df["mes"] == sel_mes].copy()
 if j_sel != "Todas": fdf = fdf[fdf["jornada"] == j_sel]
-if r_sel !=
+if r_sel != "Todas": fdf = fdf[fdf["recorrido"] == r_sel]
+
+if fdf.empty:
+    st.warning("No hay datos para los filtros seleccionados.")
+    st.stop()
+
+# KPIs
+kpis = compute_kpis(fdf)
+st.markdown(f"### 3. Indicadores Principales ({sel_mes})")
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("Total Usuarios", f"{kpis['total_usuarios']:,.0f}")
+c2.metric("Servicios Programados", f"{kpis['servicios_programados']:,}")
+c3.metric("% Cumplimiento", f"{kpis['pct_cumplimiento']:.1f}%")
+c4.metric("Usuarios prom/serv", f"{kpis['usuarios_promedio']:.1f}")
+
+# Tabs
+tabs = st.tabs(["📊 Resumen Ejecutivo", "📍 Paraderos y Pasajeros", "🚌 Recorridos", "⚠️ Novedades", "📄 Exportar"])
+
+with tabs[0]:
+    st.markdown("#### Resumen ejecutivo")
+    route_df = by_route(fdf)
+    jornada_df = by_jornada(fdf)
+    stop_pax = pasajeros_por_paradero(fdf)
+    nov_df = novedades_frequency(fdf)
+    summary = build_summary(kpis, route_df, jornada_df, stop_pax, nov_df, sel_mes, warnings=alerts)
+    st.text_area("Texto listo para copiar:", summary["text"], height=400)
+
+with tabs[1]:
+    st.markdown("#### Análisis de Paraderos y Pasajeros")
+    st.info("El archivo no desagrega la proporción real de pasajeros en 'Virrey + Polo'. Se muestra el total real de la combinación y un promedio individual 50/50 (estimación).")
+    
+    stop_pax = pasajeros_por_paradero(fdf)
+    st.dataframe(stop_pax, use_container_width=True)
+    
+    # Grafico de Pasajeros
+    df_plot = stop_pax.dropna(subset=["pasajeros_total_individual"])
+    if not df_plot.empty:
+        fig = px.bar(df_plot, x="paradero", y="pasajeros_total_individual", 
+                     title="Pasajeros Totales (Reales + Estimados Individuales)",
+                     color="paradero", color_discrete_sequence=["#0B2A6F", "#133A8C", "#4A6FC0", "#89A6E0", "#C0504D"])
+        st.plotly_chart(fig, use_container_width=True)
+
+    st.markdown("#### Frecuencia de Mención (Nº de Servicios)")
+    freq = paradero_frequency(fdf)
+    st.dataframe(freq, use_container_width=True)
+    
+    st.markdown("#### Cambios de Combinaciones")
+    cc = combination_changes(fdf)
+    if cc.get("available"):
+        for c in cc["cambios"]:
+            with st.expander(f"Mes {c['mes']}"):
+                st.write("Nuevas:", c["nuevas"] or "—")
+                st.write("Dejaron:", c["dejaron"] or "—")
+
+with tabs[2]:
+    st.markdown("#### Usuarios por Recorrido")
+    route_df = by_route(fdf)
+    st.dataframe(route_df, use_container_width=True)
+    if not route_df.empty:
+        fig = px.bar(route_df, x="recorrido", y="usuarios", color="recorrido", color_discrete_sequence=["#0B2A6F", "#133A8C", "#4A6FC0"])
+        st.plotly_chart(fig, use_container_width=True)
+
+with tabs[3]:
+    st.markdown("#### Novedades Operativas")
+    nov_df = novedades_frequency(fdf)
+    st.dataframe(nov_df, use_container_width=True)
+    if not nov_df.empty:
+        fig = px.bar(nov_df, x="novedad", y="frecuencia", color="novedad", color_discrete_sequence=["#0B2A6F", "#4A6FC0", "#C0504D"])
+        st.plotly_chart(fig, use_container_width=True)
+
+with tabs[4]:
+    st.markdown("#### Exportar Informes")
+    route_df = by_route(fdf)
+    jornada_df = by_jornada(fdf)
+    stop_pax = pasajeros_por_paradero(fdf)
+    nov_df = novedades_frequency(fdf)
+    summary = build_summary(kpis, route_df, jornada_df, stop_pax, nov_df, sel_mes, warnings=alerts)
+
+    if st.button("📄 Generar PDF Ejecutivo"):
+        pdf_bytes = build_pdf(kpis, route_df, jornada_df, stop_pax, nov_df, summary["text"], sel_mes, alerts)
+        st.download_button("⬇️ Descargar PDF", pdf_bytes, file_name=f"KOA_{sel_mes}.pdf", mime="application/pdf")
+    
+    tables = {"Resumen_KPI": pd.DataFrame([kpis]), "Recorridos": route_df, "Paraderos": stop_pax, "Novedades": nov_df, "Datos": fdf}
+    xlsx = to_excel_bytes(tables)
+    st.download_button("⬇️ Descargar Excel", xlsx, file_name=f"KOA_{sel_mes}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
