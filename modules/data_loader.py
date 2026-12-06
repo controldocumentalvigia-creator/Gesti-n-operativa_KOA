@@ -1,6 +1,6 @@
 """
 Carga de la hoja operativa real 'seguimiento_h_op' (KOA/Vigía).
-Rango real: hasta 2026-11-30.
+Búsqueda dinámica de la fila de encabezados.
 """
 import pandas as pd
 
@@ -37,8 +37,25 @@ def load_excel(uploaded_file) -> dict:
         return result
 
     try:
-        # AJUSTE CRÍTICO: Los títulos reales están en la fila 5 (índice 4)
-        df = xls.parse(SHEET_OPERATIVA, header=4)
+        # Leemos el archivo SIN encabezados (header=None) para buscar la fila correcta
+        df_raw = xls.parse(SHEET_OPERATIVA, header=None)
+        
+        # Buscamos en qué fila está la palabra "Tipo de jornada"
+        header_row_index = None
+        for i, row in df_raw.iterrows():
+            # Convertimos la fila a texto para buscar
+            row_str = " ".join([str(val) for val in row.values if pd.notna(val)])
+            if "Tipo de jornada" in row_str:
+                header_row_index = i
+                break
+                
+        if header_row_index is None:
+            result["error"] = "No se encontró la fila de encabezados (buscando 'Tipo de jornada')."
+            return result
+            
+        # Volvemos a leer el Excel pero desde la fila exacta que encontramos
+        df = xls.parse(SHEET_OPERATIVA, header=header_row_index)
+        
     except Exception as e:
         result["error"] = f"Error leyendo '{SHEET_OPERATIVA}': {e}"
         return result
@@ -46,10 +63,13 @@ def load_excel(uploaded_file) -> dict:
     # Limpieza de espacios en los nombres de las columnas
     df.columns = [str(c).strip() for c in df.columns]
     
+    # Eliminar columnas vacías (que pandas suele llamar 'Unnamed')
+    df = df.loc[:, ~df.columns.str.contains('^Unnamed')]
+
     # Validación de columnas
     faltantes = [v for v in COLUMN_MAP.values() if v not in df.columns]
     if faltantes:
-        result["error"] = f"Faltan columnas esperadas: {faltantes}. Encontradas: {list(df.columns)}"
+        result["error"] = f"Faltan columnas: {faltantes}. Encontradas: {list(df.columns)}"
         return result
 
     # Renombrar a nombres lógicos para el resto del sistema
